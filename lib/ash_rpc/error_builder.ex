@@ -58,7 +58,9 @@ defmodule AshRpc.ErrorBuilder do
   - `invalid_tenant_type`: `tenant` is not a string, an integer or an atom,
     or is `true` or `false`. The message asks for a string or an integer:
     other atoms come only from server-side callers.
-  - `invalid_input_format`: `input` is not a map.
+  - `invalid_input_format`: `input` is not a map, or, for a `bulk?`
+    entrypoint, not a list. An entry of a bulk `input` that isn't a map is
+    one too, at the entry's index.
   - `unknown_input` *(hint)*: an `input` key is not one of the action's
     client input names, or a nested key is not a client name of its type
     (`path` locates it). One error per key.
@@ -170,7 +172,9 @@ defmodule AshRpc.ErrorBuilder do
   - `invalid_identity`: the `identity` keys match no configured identity
     *(hint)*, a scalar `identity` was sent for a composite primary key
     *(hint)*, a primary key was sent where the action has no primary-key
-    identity, or an identity value is not a scalar.
+    identity, an identity value is not a scalar, or a bulk update or
+    destroy's `identity` is not a list. An error in one identity of a bulk
+    update or destroy has `path` `[index, "identity"]`.
   - `missing_required_input` *(hint)*: required `getBy` fields are missing.
   - `unexpected_get_by_fields` *(hint)*: `getBy` contains fields the
     entrypoint does not allow.
@@ -805,6 +809,34 @@ defmodule AshRpc.ErrorBuilder do
       details: %{expected: "Map containing input parameters"}
     )
   end
+
+  defp build({:invalid_bulk_input_format, invalid_input}, _ctx) do
+    malformed(
+      "invalid_input_format",
+      "Input parameter must be a list of maps",
+      "Invalid input format",
+      vars: %{received: inspect(invalid_input)},
+      details: %{expected: "List of maps, each containing one record's input parameters"}
+    )
+  end
+
+  # A reason in one entry of a bulk `input`, moved under the entry's index.
+  defp build({:bulk_input, index, reason}, ctx), do: build_at(reason, [index], ctx)
+
+  defp build({:invalid_bulk_identity_format, invalid_identity}, ctx) do
+    malformed(
+      "invalid_identity",
+      "Identity must be a list of identities",
+      "Invalid identity",
+      vars: %{received: inspect(invalid_identity)},
+      path: format_path([:identity], ctx.formatter),
+      details: %{expected: "List of identities, one for each record"}
+    )
+  end
+
+  # A reason in one entry of a bulk `identity`, under the entry's index.
+  defp build({:bulk_identity, index, reason}, ctx),
+    do: build_at(reason, [index, :identity], ctx)
 
   # An `input` key that is not one of the action's client input names; the
   # same wire error Ash's NoSuchInput maps to (lib/ash_rpc/error.ex).

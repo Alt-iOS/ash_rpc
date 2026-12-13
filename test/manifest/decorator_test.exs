@@ -638,6 +638,38 @@ defmodule AshRpc.Manifest.DecoratorTest do
                      ])
                    end
     end
+
+    test "bulk? on a read raises" do
+      assert_raise ArgumentError,
+                   ~s(wire entrypoint "list_posts" sets bulk? to true on action :read ) <>
+                     "on AshRpc.Test.Post; bulk? takes true only on a create action, " <>
+                     "or on an update or destroy action looked up by identities",
+                   fn ->
+                     decorate_rows([row("list_posts", AshRpc.Test.Post, :read, bulk?: true)])
+                   end
+    end
+
+    test "bulk? on an update with no identities raises" do
+      assert_raise ArgumentError,
+                   ~s(wire entrypoint "update_posts" sets bulk? to true on action :update ) <>
+                     "on AshRpc.Test.Post; bulk? takes true only on a create action, " <>
+                     "or on an update or destroy action looked up by identities",
+                   fn ->
+                     decorate_rows([
+                       row("update_posts", AshRpc.Test.Post, :update, bulk?: true, identities: [])
+                     ])
+                   end
+    end
+
+    test "bulk? that isn't a boolean raises" do
+      assert_raise ArgumentError,
+                   ~s(wire entrypoint "create_posts" sets bulk? to nil on action :create ) <>
+                     "on AshRpc.Test.Post; bulk? takes true only on a create action, " <>
+                     "or on an update or destroy action looked up by identities",
+                   fn ->
+                     decorate_rows([row("create_posts", AshRpc.Test.Post, :create, bulk?: nil)])
+                   end
+    end
   end
 
   def nil_for_shape(:shape), do: nil

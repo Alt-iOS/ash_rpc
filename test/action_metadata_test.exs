@@ -410,6 +410,19 @@ defmodule AshRpc.ActionMetadataTest do
 
       assert metadata == %{"title" => "m1"}
     end
+
+    test "bulk create metadata, merged into each record, can't share a field's client name" do
+      assert_raise AshRpc.Manifest.NameCollisionError,
+                   ~s(Client name collision in metadata of entrypoint "scratch_metadata": ) <>
+                     ~s(metadata :meta_1 and field :title of AshRpc.Test.Post both map to "title"),
+                   fn ->
+                     scratch_manifest(AshRpc.Test.Post, :create_with_metadata,
+                       bulk?: true,
+                       exposed_metadata_fields: [:meta_1],
+                       metadata_field_names: %{meta_1: "title"}
+                     )
+                   end
+    end
   end
 
   describe "metadata value formatting" do

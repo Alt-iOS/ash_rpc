@@ -101,7 +101,8 @@ defmodule AshRpc.Pipeline do
              enable_sort?: entrypoint.enable_sort?,
              load_restrictions: load_restrictions
            ),
-         {:ok, input} <- parse_action_input(normalized_params, action, resource, runtime),
+         {:ok, input} <-
+           parse_action_input(normalized_params, entrypoint, action, resource, runtime),
          {:ok, get_by} <- parse_get_by(normalized_params, entrypoint, resource, runtime),
          {:ok, pagination} <- parse_pagination(normalized_params, runtime),
          {:ok, show_metadata} <-
@@ -140,7 +141,8 @@ defmodule AshRpc.Pipeline do
   @doc false
   # Stage 2: builds the Ash query, changeset or action input for the request
   # and runs it, returning the raw Ash result. Updates and destroys run as a
-  # bulk action over `target_query/2`.
+  # bulk action over `target_query/2`, or for a `bulk?` entrypoint over the
+  # records `read_targets/3` reads.
   @spec execute_ash_action(Request.t()) :: {:ok, term()} | {:error, term()}
   def execute_ash_action(%Request{} = request) do
     # The entrypoint's domain, for a resource that doesn't name its own.
@@ -286,13 +288,15 @@ defmodule AshRpc.Pipeline do
           request.extraction_template == [] and
             request.action.type in [:create, :update, :destroy]
 
+        no_fields = if request.entrypoint.bulk?, do: Enum.map(result, fn _ -> %{} end), else: %{}
+
         if is_mutation_with_no_fields and Enum.empty?(request.show_metadata) do
-          {:ok, %{}}
+          {:ok, no_fields}
         else
           filtered =
             cond do
               is_mutation_with_no_fields ->
-                %{}
+                no_fields
 
               # Plain map data carries no type to dispatch on, so typed map
               # returns are extracted against the declared `action.returns`
@@ -541,9 +545,40 @@ defmodule AshRpc.Pipeline do
   defp metadata_field(field, names) when is_binary(field), do: Map.fetch(names, field)
   defp metadata_field(_field, _names), do: :error
 
-  defp parse_action_input(params, action, resource, runtime) do
-    raw_input = Map.get(params, :input, %{})
+  # A bulk create's `input` is a list of input maps, each parsed as a single
+  # input is. Every entry's reasons are returned, each wrapped as
+  # `{:bulk_input, index, reason}`.
+  defp parse_action_input(
+         params,
+         %AshRpc.Entrypoint{bulk?: true},
+         %{type: :create} = action,
+         resource,
+         runtime
+       ) do
+    case Map.get(params, :input) do
+      inputs when is_list(inputs) ->
+        inputs
+        |> Enum.with_index()
+        |> Enum.map(fn {input, index} ->
+          case parse_input(input, action, resource, runtime) do
+            {:ok, parsed} ->
+              {:ok, parsed}
 
+            {:error, reasons} ->
+              {:error, for(r <- List.wrap(reasons), do: {:bulk_input, index, r})}
+          end
+        end)
+        |> collected()
+
+      other ->
+        {:error, {:invalid_bulk_input_format, other}}
+    end
+  end
+
+  defp parse_action_input(params, _entrypoint, action, resource, runtime),
+    do: params |> Map.get(:input, %{}) |> parse_input(action, resource, runtime)
+
+  defp parse_input(raw_input, action, resource, runtime) do
     if is_map(raw_input) do
       case InputFormatter.format(raw_input, resource, action, runtime) do
         {:ok, parsed_input} ->
@@ -863,6 +898,40 @@ defmodule AshRpc.Pipeline do
     end
   end
 
+  # One transaction around the whole batch: Ash's bulk create rolls back on a
+  # failing after-action hook, but still writes the valid inputs when another
+  # input is invalid. Records come back in input order, and every failing
+  # input is reported with its index at the head of its paths, whatever the
+  # app's `bulk_actions_default_to_errors?`.
+  defp execute_create_action(%Request{entrypoint: %{bulk?: true}} = request, opts) do
+    bulk_opts =
+      opts ++
+        [
+          return_records?: true,
+          return_errors?: true,
+          stop_on_error?: false,
+          sorted?: true,
+          notify?: true,
+          select: request.select,
+          load: request.load
+        ]
+
+    request.resource
+    |> Ash.transact(
+      fn ->
+        case Ash.bulk_create(request.input, request.resource, request.action.name, bulk_opts) do
+          %Ash.BulkResult{status: :success, records: records} -> {:ok, records}
+          %Ash.BulkResult{errors: errors} -> {:error, errors}
+        end
+      end,
+      tenant: opts[:tenant]
+    )
+    |> case do
+      {:ok, result} -> result
+      {:error, _} = error -> error
+    end
+  end
+
   defp execute_create_action(%Request{} = request, opts) do
     request.resource
     |> Ash.Changeset.for_create(request.action.name, request.input, opts)
@@ -870,6 +939,9 @@ defmodule AshRpc.Pipeline do
     |> Ash.Changeset.load(request.load)
     |> Ash.create()
   end
+
+  defp execute_update_action(%Request{entrypoint: %{bulk?: true}} = request, opts),
+    do: execute_bulk(request, opts, &Ash.bulk_update(&1, request.action.name, request.input, &2))
 
   defp execute_update_action(%Request{} = request, opts) do
     with {:ok, query} <- target_query(request, opts) do
@@ -881,18 +953,147 @@ defmodule AshRpc.Pipeline do
           not_found(request)
 
         result ->
-          bulk_error(result)
+          bulk_error(result, fn _position -> [] end)
       end
     end
   end
+
+  defp execute_destroy_action(%Request{entrypoint: %{bulk?: true}} = request, opts),
+    do: execute_bulk(request, opts, &Ash.bulk_destroy(&1, request.action.name, request.input, &2))
 
   defp execute_destroy_action(%Request{} = request, opts) do
     with {:ok, query} <- target_query(request, opts) do
       case Ash.bulk_destroy(query, request.action.name, request.input, bulk_opts(request, opts)) do
         %Ash.BulkResult{status: :success, records: [record]} -> {:ok, record}
         %Ash.BulkResult{status: :success, records: []} -> not_found(request)
-        result -> bulk_error(result)
+        result -> bulk_error(result, fn _position -> [] end)
       end
+    end
+  end
+
+  # A bulk update or destroy: the identities' records, each once, changed by
+  # one bulk action with the one input, in one transaction. Records come back
+  # in identity order. An identity whose record is missing or hidden by the
+  # read action is `not_found`, and each error of a record, a refusal by the
+  # action's policies included, has its identity's index at the head of its
+  # path. The `:stream` strategy gives each record its own changeset (an
+  # atomic one reports a failure once, with no record), and not stopping on
+  # an error reports every refused record, whatever the app's
+  # `bulk_actions_default_to_errors?`.
+  defp execute_bulk(%Request{} = request, opts, bulk) do
+    request.resource
+    |> Ash.transact(
+      fn ->
+        with {:ok, filters} <- target_filters(request),
+             {:ok, targets} <- read_targets(request, filters, opts),
+             do: changed(request, targets, bulk, opts)
+      end,
+      tenant: opts[:tenant]
+    )
+    |> case do
+      {:ok, result} -> result
+      {:error, _} = error -> error
+    end
+  end
+
+  defp changed(_request, [], _bulk, _opts), do: {:ok, []}
+
+  defp changed(%Request{} = request, targets, bulk, opts) do
+    key = lookup_primary_key(request.resource, request.runtime)
+    unique = targets |> Enum.with_index() |> Enum.uniq_by(&Map.take(elem(&1, 0), key))
+
+    case bulk.(
+           Enum.map(unique, &elem(&1, 0)),
+           Keyword.merge(bulk_opts(request, opts), strategy: [:stream], stop_on_error?: false)
+         ) do
+      %Ash.BulkResult{status: :success, records: records} ->
+        changed = Map.new(records, &{Map.take(&1, key), &1})
+
+        targets
+        |> Enum.with_index()
+        |> Enum.map(fn {target, index} ->
+          case Map.fetch(changed, Map.take(target, key)) do
+            {:ok, record} -> {:ok, record}
+            :error -> {:error, missing(request, index)}
+          end
+        end)
+        |> collected()
+
+      result ->
+        bulk_error(result, &[unique |> Enum.at(&1) |> elem(1)])
+    end
+  end
+
+  @doc false
+  # A bulk update or destroy's `identity` is a list of identities: each one's
+  # filter, as `target_query/2` narrows to a single one, or every entry's
+  # reasons, each wrapped as `{:bulk_identity, index, reason}`.
+  @spec target_filters(Request.t()) :: {:ok, [Ash.Filter.t()]} | {:error, term()}
+  def target_filters(%Request{identity: identities} = request) when is_list(identities) do
+    identities
+    |> Enum.with_index()
+    |> Enum.map(fn {identity, index} ->
+      request.resource
+      |> Ash.Query.new()
+      |> maybe_apply_identity_filter(identity, request.entrypoint.identities, request.runtime)
+      |> case do
+        {:ok, query} -> {:ok, query.filter}
+        {:error, reason} -> {:error, {:bulk_identity, index, reason}}
+      end
+    end)
+    |> collected()
+  end
+
+  def target_filters(%Request{identity: other}),
+    do: {:error, {:invalid_bulk_identity_format, other}}
+
+  @doc false
+  # Each filter's record, in order, read in one query with the entrypoint's
+  # `read_action` (primary read when unset). A filter matching no record is a
+  # `NotFound` at its index.
+  @spec read_targets(Request.t(), [Ash.Filter.t()], keyword()) ::
+          {:ok, [Ash.Resource.record()]} | {:error, term()}
+  def read_targets(%Request{}, [], _opts), do: {:ok, []}
+
+  def read_targets(%Request{} = request, [first | rest] = filters, opts) do
+    with {:ok, records} <-
+           request.resource
+           |> Ash.Query.do_filter(
+             Enum.reduce(rest, first, &Ash.Filter.add_to_filter!(&2, &1, :or))
+           )
+           |> Ash.read(read_opts(request, opts)) do
+      filters
+      |> Enum.with_index()
+      |> Enum.map(fn {filter, index} ->
+        case Ash.Filter.Runtime.filter_matches(request.entrypoint.domain, records, filter) do
+          {:ok, [record | _]} -> {:ok, record}
+          _none -> {:error, missing(request, index)}
+        end
+      end)
+      |> collected()
+    end
+  end
+
+  @doc false
+  # Read options for an update/destroy's targets: the entrypoint's
+  # `read_action`, or the primary read.
+  @spec read_opts(Request.t(), keyword()) :: keyword()
+  def read_opts(%Request{entrypoint: %{read_action: nil}}, opts), do: opts
+
+  def read_opts(%Request{entrypoint: %{read_action: read_action}}, opts),
+    do: Keyword.put(opts, :action, read_action)
+
+  defp missing(%Request{} = request, index),
+    do:
+      [resource: request.resource]
+      |> Ash.Error.Query.NotFound.exception()
+      |> Ash.Error.set_path([index])
+
+  # All `{:ok, value}`: `{:ok, values}`. Otherwise every failure's reasons.
+  defp collected(results) do
+    case Enum.split_with(results, &match?({:ok, _}, &1)) do
+      {ok, []} -> {:ok, Enum.map(ok, &elem(&1, 1))}
+      {_ok, failed} -> {:error, Enum.flat_map(failed, &List.wrap(elem(&1, 1)))}
     end
   end
 
@@ -941,29 +1142,30 @@ defmodule AshRpc.Pipeline do
     end
   end
 
-  defp bulk_error(%Ash.BulkResult{errors: errors}) when errors != [],
-    do: {:error, Enum.map(errors, &drop_batch_index/1)}
+  defp bulk_error(%Ash.BulkResult{errors: errors}, at) when errors != [],
+    do: {:error, Enum.map(errors, &batch_index(&1, at))}
 
-  defp bulk_error(other), do: {:error, other}
+  defp bulk_error(other, _at), do: {:error, other}
 
   # A get, update or destroy whose target query matched no record.
   defp not_found(%Request{} = request),
     do: {:error, Ash.Error.Query.NotFound.exception(resource: request.resource)}
 
-  # Ash prefixes bulk errors' paths with the record's index in the batch. The
-  # bulk action here always targets one record, so the index means nothing to
-  # the client and is dropped, from an error class's inner errors too.
-  defp drop_batch_index(error), do: error |> drop_path_index() |> drop_inner_batch_index()
+  # Ash prefixes bulk errors' paths with the record's position in the batch;
+  # `at` turns it into the client's path head: nothing for a single-record
+  # update or destroy, the identity's index for a bulk one. An error class's
+  # inner errors too.
+  defp batch_index(error, at), do: error |> path_index(at) |> inner_batch_index(at)
 
-  defp drop_path_index(%{path: [index | rest]} = error) when is_integer(index),
-    do: %{error | path: rest}
+  defp path_index(%{path: [position | rest]} = error, at) when is_integer(position),
+    do: %{error | path: at.(position) ++ rest}
 
-  defp drop_path_index(error), do: error
+  defp path_index(error, _at), do: error
 
-  defp drop_inner_batch_index(%{errors: [_ | _] = inner} = error),
-    do: %{error | errors: Enum.map(inner, &drop_batch_index/1)}
+  defp inner_batch_index(%{errors: [_ | _] = inner} = error, at),
+    do: %{error | errors: Enum.map(inner, &batch_index(&1, at))}
 
-  defp drop_inner_batch_index(error), do: error
+  defp inner_batch_index(error, _at), do: error
 
   defp execute_generic_action(%Request{} = request, opts) do
     action_result =
@@ -1441,6 +1643,11 @@ defmodule AshRpc.Pipeline do
     else
       case request.action.type do
         :read ->
+          add_read_metadata(filtered_result, original_result, request)
+
+        # A bulk action's records each carry their own metadata, merged into
+        # the record as a read's are.
+        _type when request.entrypoint.bulk? ->
           add_read_metadata(filtered_result, original_result, request)
 
         action_type when action_type in [:create, :update, :destroy] ->

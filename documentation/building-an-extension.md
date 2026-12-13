@@ -83,7 +83,9 @@ def entrypoint(_entrypoint), do: nil
 
 The `AshRpc.Entrypoint` fields decide how the action is served: one record
 or a list (`get?`, `get_by`), how an update or destroy finds its target
-(`identities`, `read_action`), whether `filter` and `sort` are allowed,
+(`identities`, `read_action`), whether a create takes a list of inputs or
+an update or destroy a list of identities (`bulk?`), whether `filter` and
+`sort` are allowed,
 which loads are allowed (`load_restrictions`), and which action metadata
 the client may request. `domain` is passed to every Ash call the request
 makes, and selects the profile's error handler. Wire names must be unique.

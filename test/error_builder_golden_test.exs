@@ -863,6 +863,67 @@ defmodule AshRpc.ErrorBuilderGoldenTest do
       ],
       "success" => false
     },
+    "invalid_bulk_input_format" => %{
+      "errors" => [
+        %{
+          "details" => %{
+            "expected" => "List of maps, each containing one record's input parameters"
+          },
+          "fields" => [],
+          "message" => "Input parameter must be a list of maps",
+          "path" => [],
+          "shortMessage" => "Invalid input format",
+          "type" => "invalid_input_format",
+          "vars" => %{"received" => "%{\"title\" => \"x\"}"}
+        }
+      ],
+      "success" => false
+    },
+    "bulk_input" => %{
+      "errors" => [
+        %{
+          "details" => %{
+            "hint" =>
+              "This error is most likely happening because the generated client used is not up to date with the running backend. Check that you are using the latest generated client, and/or that it has been regenerated after the last backend changes."
+          },
+          "fields" => ["bogusKey"],
+          "message" => "Unknown input %{field}",
+          "path" => [2, "settings"],
+          "shortMessage" => "Unknown input",
+          "type" => "unknown_input",
+          "vars" => %{"field" => "bogusKey"}
+        }
+      ],
+      "success" => false
+    },
+    "invalid_bulk_identity_format" => %{
+      "errors" => [
+        %{
+          "details" => %{"expected" => "List of identities, one for each record"},
+          "fields" => [],
+          "message" => "Identity must be a list of identities",
+          "path" => ["identity"],
+          "shortMessage" => "Invalid identity",
+          "type" => "invalid_identity",
+          "vars" => %{"received" => "\"abc\""}
+        }
+      ],
+      "success" => false
+    },
+    "bulk_identity" => %{
+      "errors" => [
+        %{
+          "details" => %{"suggestion" => "Check the configured identities for this action"},
+          "fields" => [],
+          "message" => "Primary key identity not allowed",
+          "path" => [1, "identity"],
+          "shortMessage" => "Invalid identity",
+          "type" => "invalid_identity",
+          "vars" => %{}
+        }
+      ],
+      "success" => false
+    },
     "unknown_input" => %{
       "errors" => [
         %{

@@ -141,6 +141,25 @@ defmodule AshRpc.Test.Post do
       accept [:title, :view_count, :slug, :data]
     end
 
+    # Refuses a viewed post once it is written, where a policy refuses a
+    # record: an error about one record of a bulk update.
+    update :retitle_unviewed do
+      accept [:title]
+      require_atomic? false
+
+      change after_action(fn
+               _changeset, %{view_count: 0} = post, _context ->
+                 {:ok, post}
+
+               _changeset, _post, _context ->
+                 {:error,
+                  Ash.Error.Changes.InvalidAttribute.exception(
+                    field: :view_count,
+                    message: "has been viewed"
+                  )}
+             end)
+    end
+
     # A required multi-word argument, for client-named `required` errors.
     create :create_for_owner do
       accept [:title]

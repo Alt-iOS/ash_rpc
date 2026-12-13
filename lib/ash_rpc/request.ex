@@ -9,9 +9,11 @@ defmodule AshRpc.Request do
   # read: the resolved entrypoint and its manifest action (`action.get?` set
   # for `get?`/`get_by` entrypoints), actor, tenant and Ash context, the Ash
   # `select`/`load` and `extraction_template` from field selection, the action
-  # `input`, and `identity`, `get_by`, `filter`, `sort`, `pagination` and
-  # `show_metadata`. Filter and sort errors are not returned by stage 1: they
-  # are kept in `query_errors` and added to the query when the action runs.
+  # `input` (a list of inputs for a `bulk?` create), and `identity` (a list of
+  # identities for a `bulk?` update or destroy), `get_by`, `filter`, `sort`,
+  # `pagination` and `show_metadata`. Filter and sort errors are not returned
+  # by stage 1: they are kept in `query_errors` and added to the query when
+  # the action runs.
 
   @type t :: %__MODULE__{
           resource: module(),
@@ -22,7 +24,7 @@ defmodule AshRpc.Request do
           select: list(atom()),
           load: list(),
           extraction_template: list(),
-          input: map(),
+          input: map() | [map()],
           identity: term(),
           get_by: map() | nil,
           filter: map() | nil,

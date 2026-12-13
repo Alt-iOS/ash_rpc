@@ -39,6 +39,16 @@ defmodule AshRpc.Entrypoint do
     * `identities` (`[:_primary_key]`) — the identities an update or destroy
       accepts in the `identity` param. `[]` takes none: the target comes from
       `read_action` alone.
+    * `bulk?` (`false`) — one call changes many records, in one transaction:
+      all of them, or none when any fails. A create takes a list of input
+      maps and creates a record for each with `Ash.bulk_create/4`. An update
+      or destroy takes a list of identities and one input, reads the
+      identities' records with `read_action` and changes each once with
+      `Ash.bulk_update/4` / `Ash.bulk_destroy/4`. `data` is the list of
+      records in input or identity order, and the `path` of an error about
+      one record starts with its index. Decoration raises `ArgumentError`
+      for `bulk?` on a read or generic action, or on an update or destroy
+      with `identities: []`.
     * `not_found_error?` (`true`) — a one-record read that finds nothing is a
       `not_found` error; `false` returns `data: nil`.
     * `enable_filter?`, `enable_sort?` (`true`) — `false` rejects the
@@ -108,6 +118,7 @@ defmodule AshRpc.Entrypoint do
           get?: boolean(),
           get_by: [atom()],
           identities: [atom()],
+          bulk?: boolean(),
           not_found_error?: boolean(),
           enable_filter?: boolean(),
           enable_sort?: boolean(),
@@ -127,6 +138,7 @@ defmodule AshRpc.Entrypoint do
     get?: false,
     get_by: [],
     identities: [:_primary_key],
+    bulk?: false,
     not_found_error?: true,
     enable_filter?: true,
     enable_sort?: true,

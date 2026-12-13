@@ -51,6 +51,8 @@ defmodule AshRpc.Manifest.Decorator do
         as `[comments: []]` (see `AshRpc.Entrypoint`);
       * a wire entrypoint's `exposed_metadata_fields` isn't a list of the
         action's metadata names;
+      * a wire entrypoint sets `bulk?` on a read or generic action, or on an
+        update or destroy with `identities: []`;
       * the `custom_type_fields:` option is not a 1-arity function;
       * a custom type declaration is invalid (see `decorate/3`).
   """
@@ -698,6 +700,7 @@ defmodule AshRpc.Manifest.Decorator do
           check_exposed!(e, entrypoint, source, exposed)
           check_load_restrictions!(e)
           check_exposed_metadata_fields!(e, entrypoint)
+          check_bulk!(e, entrypoint)
           check_untyped_structs!(entrypoint, e, lookups, hint: hint)
 
           Map.put(
@@ -762,6 +765,20 @@ defmodule AshRpc.Manifest.Decorator do
                 "#{inspect(unknown)}, which #{action_label(entrypoint)} doesn't have; " <>
                 "its metadata fields are #{inspect(available)}"
     end
+  end
+
+  defp check_bulk!(%AshRpc.Entrypoint{bulk?: false}, _entrypoint), do: :ok
+  defp check_bulk!(%AshRpc.Entrypoint{bulk?: true}, %{action: %{type: :create}}), do: :ok
+
+  defp check_bulk!(%AshRpc.Entrypoint{bulk?: true, identities: [_ | _]}, %{action: %{type: type}})
+       when type in [:update, :destroy],
+       do: :ok
+
+  defp check_bulk!(%AshRpc.Entrypoint{} = e, entrypoint) do
+    raise ArgumentError,
+          "wire entrypoint #{inspect(e.name)} sets bulk? to #{inspect(e.bulk?)} on " <>
+            "#{action_label(entrypoint)}; bulk? takes true only on a create action, or " <>
+            "on an update or destroy action looked up by identities"
   end
 
   # `AshRpc.LoadRestrictions.normalize/1` reads anything else as `:none` (or
@@ -934,14 +951,14 @@ defmodule AshRpc.Manifest.Decorator do
 
     check_collisions!(forward, where)
 
-    if entrypoint.action.type == :read,
+    if entrypoint.action.type == :read or e.bulk?,
       do: check_record_collisions!(forward, entrypoint.resource, lookups, where)
 
     %AshRpc.Entrypoint{e | client_metadata_field_names: reverse_map(forward)}
   end
 
-  # Read metadata is merged into each record, so its client names must not
-  # be those of the resource's public fields (overrides included).
+  # Read and bulk create metadata is merged into each record, so its client
+  # names must not be those of the resource's public fields (overrides included).
   defp check_record_collisions!(forward, resource, lookups, where) do
     client_fields =
       lookups.resource_lookup |> Map.get(resource) |> AshRpc.Manifest.Custom.client_field_names()

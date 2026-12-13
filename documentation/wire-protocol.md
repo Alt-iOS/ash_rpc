@@ -29,9 +29,9 @@ The params are a JSON object; anything else (a string, a list, `null`) is
 | Param | Value | Used by |
 |---|---|---|
 | `action` | The entrypoint's wire name (a string; anything else, `true` and `false` included, is `invalid_action_type`) | Every request |
-| `input` | A map of the action's inputs (arguments and accepted attributes) | Create, update, destroy, generic actions, read arguments |
+| `input` | A map of the action's inputs (arguments and accepted attributes); a list of such maps for a bulk create | Create, update, destroy, generic actions, read arguments |
 | `fields` | The field selection (see below) | Required for reads and for generic actions whose return takes a selection; optional for create, update and destroy |
-| `identity` | Which record an update or destroy targets | Update, destroy |
+| `identity` | Which record an update or destroy targets; a list of them for a bulk update or destroy | Update, destroy |
 | `getBy` | A map of the entrypoint's `get_by` fields | Reads with `get_by` |
 | `filter` | A filter (see below) | List reads |
 | `sort` | A sort string or a list of them | List reads |
@@ -158,11 +158,41 @@ the top-level `page` takes `false`.
   as a map of its fields (`"identity": {"slug": "intro"}`). An entrypoint
   can also find its target from the actor alone and take no identity.
 
+## Bulk actions
+
+A create entrypoint marked `bulk?` takes `input` as a list of input maps and
+creates a record for each, in one transaction where the data layer has
+them: every record is created, or none is.
+
+```json
+{"action": "create_posts", "input": [{"title": "One"}, {"title": "Two"}], "fields": ["id"]}
+```
+
+An update or destroy entrypoint marked `bulk?` takes `identity` as a list of
+identities and one `input` map, and changes every record with that input,
+in one transaction where the data layer has them. A record named twice is
+changed once.
+
+```json
+{"action": "archive_posts", "identity": ["6f1…", "9c2…"], "input": {"archived": true}}
+```
+
+`data` is the list of records, in input or identity order. An error about
+one input or record has its index at the head of its `path`: `[1]` for the
+second, `[1, "settings"]` for a key inside its `settings`. Every failing
+input or record is reported. An identity whose record doesn't exist, or
+that the read action hides, is `not_found` at its index; a malformed one is
+reported at `[index, "identity"]`. An `input` that isn't a list for a bulk
+create, or an entry that isn't a map, is `invalid_input_format`. An
+`identity` that isn't a list for a bulk update or destroy is
+`invalid_identity`.
+
 ## Action metadata
 
 `metadataFields` names the metadata fields to return, from those the
-entrypoint exposes. A read merges them into each record. A create, update or
-destroy returns them in a top-level `metadata` key next to `data`.
+entrypoint exposes. A read or a bulk action merges them into each record. A
+create, update or destroy returns them in a top-level `metadata` key next
+to `data`.
 
 Without `metadataFields`, a read returns no metadata, and a create, update
 or destroy returns every exposed field. `"metadataFields": []` returns none:
@@ -177,6 +207,7 @@ Every response is a map with `success`.
 | A list read | A list of records, or a page (below) |
 | A `get?` or `getBy` read | One record, or `null` where the entrypoint allows it |
 | A create, update or destroy | The record cut to `fields`, or `{}` without `fields` |
+| A bulk create, update or destroy | The list of records, each cut to `fields`, or `{}` without `fields` |
 | A generic action | Its return value, cut to `fields` when it takes a selection |
 | Validation (`validate_action`) | No `data`: `{"success": true}` |
 

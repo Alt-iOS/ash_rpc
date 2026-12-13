@@ -14,7 +14,8 @@ defmodule AshRpc.Validation do
   #
   # Update/destroy targets are read from the query `run_action` runs its bulk
   # action over (`AshRpc.Pipeline.target_query/2`: identity keys by client
-  # name, the entrypoint's `identities`, scalar values) with the entrypoint's
+  # name, the entrypoint's `identities`, scalar values; for a bulk entrypoint
+  # `target_filters/1` and `read_targets/3`) with the entrypoint's
   # `read_action` (primary read when unset), so records hidden by it look
   # missing (`not_found`) and identity errors match `run_action`'s.
   #
@@ -37,6 +38,8 @@ defmodule AshRpc.Validation do
 
     case build(request, opts) do
       {:ok, %{valid?: true}} -> %{success: true}
+      {:ok, []} -> %{success: true}
+      {:ok, [_ | _] = errors} -> failure(request, errors)
       {:ok, %{errors: errors}} -> failure(request, errors)
       {:error, {:pipeline, reason}} -> pipeline_failure(request, reason)
       {:error, error} -> failure(request, error)
@@ -48,8 +51,40 @@ defmodule AshRpc.Validation do
   defp build(%Request{action: %{type: :read}} = r, opts),
     do: {:ok, Ash.Query.for_read(r.resource, r.action.name, r.input, opts)}
 
+  # A bulk create's inputs are each built as a create. Every invalid one's
+  # errors come back with its index at the head of their path, as
+  # `Ash.bulk_create/4` reports them.
+  defp build(%Request{action: %{type: :create}, entrypoint: %{bulk?: true}} = r, opts) do
+    errors =
+      for {input, index} <- Enum.with_index(r.input),
+          %{valid?: false, errors: errors} <-
+            [Ash.Changeset.for_create(r.resource, r.action.name, input, opts)],
+          error <- errors,
+          do: Ash.Error.set_path(error, [index])
+
+    {:ok, errors}
+  end
+
   defp build(%Request{action: %{type: :create}} = r, opts),
     do: {:ok, Ash.Changeset.for_create(r.resource, r.action.name, r.input, opts)}
+
+  # A bulk update or destroy builds a changeset for each identity's record.
+  # Identity reasons and missing records come back as `run_action` reports
+  # them, and each changeset's errors have the identity's index at the head
+  # of their path.
+  defp build(%Request{action: %{type: type}, entrypoint: %{bulk?: true}} = r, opts)
+       when type in [:update, :destroy] do
+    with {:ok, filters} <- pipeline(Pipeline.target_filters(r)),
+         {:ok, records} <- Pipeline.read_targets(r, filters, opts) do
+      errors =
+        for {record, index} <- Enum.with_index(records),
+            %{valid?: false, errors: errors} <- [changeset(type, record, r, opts)],
+            error <- errors,
+            do: Ash.Error.set_path(error, [index])
+
+      {:ok, errors}
+    end
+  end
 
   defp build(%Request{action: %{type: :update}} = r, opts) do
     with {:ok, record} <- fetch_target(r, opts),
@@ -64,9 +99,15 @@ defmodule AshRpc.Validation do
   defp build(%Request{action: %{type: :action}} = r, opts),
     do: {:ok, Ash.ActionInput.for_action(r.resource, r.action.name, r.input, opts)}
 
+  defp changeset(:update, record, r, opts),
+    do: Ash.Changeset.for_update(record, r.action.name, r.input, opts)
+
+  defp changeset(:destroy, record, r, opts),
+    do: Ash.Changeset.for_destroy(record, r.action.name, r.input, opts)
+
   defp fetch_target(%Request{} = r, opts) do
-    with {:ok, query} <- target_query(r, opts),
-         {:ok, %_{} = record} <- Ash.read_one(query, read_opts(r, opts)) do
+    with {:ok, query} <- pipeline(Pipeline.target_query(r, opts)),
+         {:ok, %_{} = record} <- Ash.read_one(query, Pipeline.read_opts(r, opts)) do
       {:ok, record}
     else
       {:ok, nil} -> {:error, Ash.Error.Query.NotFound.exception(resource: r.resource)}
@@ -74,17 +115,8 @@ defmodule AshRpc.Validation do
     end
   end
 
-  defp target_query(r, opts) do
-    case Pipeline.target_query(r, opts) do
-      {:ok, query} -> {:ok, query}
-      {:error, reason} -> {:error, {:pipeline, reason}}
-    end
-  end
-
-  defp read_opts(%Request{entrypoint: %{read_action: nil}}, opts), do: opts
-
-  defp read_opts(%Request{entrypoint: %{read_action: read_action}}, opts),
-    do: Keyword.put(opts, :action, read_action)
+  defp pipeline({:error, reason}), do: {:error, {:pipeline, reason}}
+  defp pipeline(ok), do: ok
 
   defp pipeline_failure(%Request{} = r, reason) do
     errors =
