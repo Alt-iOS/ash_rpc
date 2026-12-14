@@ -1233,7 +1233,7 @@ defmodule AshRpc.Pipeline do
   end
 
   defp apply_sort(query, nil), do: query
-  defp apply_sort(query, sort), do: Ash.Query.sort_input(query, sort)
+  defp apply_sort(query, sort), do: FilterInput.sort(query, sort)
 
   # `nil` lets Ash decide; `false` turns pagination off.
   defp apply_pagination(query, page) when is_map(page),

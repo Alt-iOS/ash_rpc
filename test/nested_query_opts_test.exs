@@ -324,6 +324,21 @@ defmodule AshRpc.NestedQueryOptsTest do
       assert [%{"rating" => 5}, %{"rating" => 4}] = post["comments"]
     end
 
+    test "a sort leads the relationship read action's own sort" do
+      seed_post(5)
+
+      bodies =
+        &Enum.map(list_post_with(%{"commentsTopRated" => &1})["commentsTopRated"], fn c ->
+          c["body"]
+        end)
+
+      assert bodies.(%{"fields" => ["body"]}) ==
+               ~w(comment-4 comment-3 comment-2 comment-1 comment-5)
+
+      assert bodies.(%{"sort" => "body", "fields" => ["body"]}) ==
+               ~w(comment-1 comment-2 comment-3 comment-4 comment-5)
+    end
+
     test "an envelope on a create result is accepted" do
       assert %{"success" => true, "data" => data} =
                AshRpc.run_action(@profile, ctx(), %{

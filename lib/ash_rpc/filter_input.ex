@@ -113,6 +113,18 @@ defmodule AshRpc.FilterInput do
 
   def parse_sort(_rt, _resource, sort), do: {nil, [invalid_sort(sort)]}
 
+  @doc false
+  # Sorts by a parsed sort ahead of the sort the read action set, which is
+  # left to break its ties. `prepend?` drops the errors of a sort Ash refuses,
+  # so the sort is checked first.
+  @spec sort(Ash.Query.t(), String.t()) :: Ash.Query.t()
+  def sort(query, sort) do
+    case Ash.Query.sort_input(query.resource, sort) do
+      %{errors: []} -> Ash.Query.sort_input(query, sort, prepend?: true)
+      %{errors: errors} -> Ash.Query.add_error(query, errors)
+    end
+  end
+
   @doc """
   Splits a sort entry's leading modifier from the field name, as a sort is
   read: `"++"` (ascending, nils first), `"--"` (descending, nils last),

@@ -42,6 +42,11 @@ defmodule AshRpc.Test.Post do
       read_action :keyset_only
     end
 
+    has_many :comments_top_rated, AshRpc.Test.Comment do
+      public? true
+      read_action :top_rated
+    end
+
     has_many :unfilterable_comments, AshRpc.Test.Comment do
       public? true
       filterable? false
@@ -129,6 +134,10 @@ defmodule AshRpc.Test.Post do
     # Hides viewed posts; `update_post_scoped` looks records up through it.
     read :read_unviewed do
       filter expr(view_count == 0)
+    end
+
+    read :read_most_viewed do
+      prepare build(sort: [view_count: :desc, title: :desc])
     end
 
     create :create do

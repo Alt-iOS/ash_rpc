@@ -338,6 +338,25 @@ defmodule AshRpc.FilterSortTest do
     test "comma-separated fields sort in order, with camelCase names" do
       assert list_titles(%{"sort" => "viewCount,-title"}) == ["Charlie", "Alpha", "Bravo"]
     end
+
+    test "a sort leads the read action's own sort, which breaks its ties" do
+      most_viewed = &titles(Map.put(&1, "action", "list_most_viewed_posts"))
+
+      assert most_viewed.(%{}) == ["Bravo", "Charlie", "Alpha"]
+      assert most_viewed.(%{"sort" => "title"}) == ["Alpha", "Bravo", "Charlie"]
+      assert most_viewed.(%{"sort" => "viewCount"}) == ["Charlie", "Alpha", "Bravo"]
+    end
+
+    test "a sort Ash refuses is still an error on a read action with its own sort" do
+      for action <- ["list_posts", "list_most_viewed_posts"] do
+        assert %{"success" => false} =
+                 AshRpc.run_action(@profile, ctx(), %{
+                   "action" => action,
+                   "fields" => ["title"],
+                   "sort" => [:no_such_field]
+                 })
+      end
+    end
   end
 
   describe "invalid sort shapes" do

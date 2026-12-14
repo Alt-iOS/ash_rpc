@@ -607,7 +607,7 @@ defmodule AshRpc.FieldProcessing.FieldSelector do
       |> then(fn q ->
         if parsed_filter, do: Ash.Query.filter_input(q, parsed_filter), else: q
       end)
-      |> then(fn q -> if parsed_sort, do: Ash.Query.sort_input(q, parsed_sort), else: q end)
+      |> then(fn q -> if parsed_sort, do: FilterInput.sort(q, parsed_sort), else: q end)
       |> then(fn q ->
         if parsed_page, do: Ash.Query.page(q, Keyword.new(parsed_page)), else: q
       end)

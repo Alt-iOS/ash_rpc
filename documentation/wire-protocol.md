@@ -131,6 +131,9 @@ string (a map, a number, `true`), is `invalid_sort`. No prefix or `+` sorts
 ascending, and `-` descending. `++` sorts ascending with `nil`s first, and `--` descending with
 `nil`s last.
 
+The sort comes ahead of a sort the read action sets itself, which is left to
+break its ties.
+
 ## Pagination
 
 `page` on a list read whose action paginates. Offset pages take `limit`,

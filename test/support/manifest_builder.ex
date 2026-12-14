@@ -23,6 +23,7 @@ defmodule AshRpc.Test.ManifestBuilder do
     {"destroy_posts", AshRpc.Test.Post, :destroy, bulk?: true},
     {"retitle_posts", AshRpc.Test.Post, :retitle_unviewed, bulk?: true},
     {"update_post", AshRpc.Test.Post, :update},
+    {"list_most_viewed_posts", AshRpc.Test.Post, :read_most_viewed},
     {"list_tickets", AshRpc.Test.Ticket, :read},
     {"open_ticket", AshRpc.Test.Ticket, :open},
     {"open_tickets", AshRpc.Test.Ticket, :open, bulk?: true},
