@@ -146,6 +146,7 @@ defmodule AshRpc.Test.ManifestBuilder do
     # Multitenancy
     {"list_notes", AshRpc.Test.Note, :read},
     {"create_note", AshRpc.Test.Note, :create},
+    {"update_note", AshRpc.Test.Note, :update},
     {"create_note_reply", AshRpc.Test.NoteReply, :create},
     # Private attributes and vectors
     {"create_account", AshRpc.Test.Account, :create},

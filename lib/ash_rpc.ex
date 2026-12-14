@@ -187,8 +187,9 @@ defmodule AshRpc do
 
   Takes the same `source` and options as `run_action/4`. `params` holds
   `checks`, a map from a name the client picks to a check: the params of the
-  request it asks about (`action`, and as it needs `identity`, `input` or
-  `tenant`). A top-level `tenant` applies to every check that names none.
+  request it asks about (`action`, and as it needs `identity` and `input`).
+  A `tenant` param applies to every check, as it does to `run_action/4`'s
+  request; a check names none of its own.
 
   Each check is answered from the action's own policies, by one
   `Ash.can_do_all/3` over what each action would run: a read's query, a

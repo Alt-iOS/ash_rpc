@@ -175,6 +175,28 @@ defmodule AshRpc.CanTest do
     end
   end
 
+  test "the tenant is the request's: a tenant param applies to every check, and a check names none" do
+    note = Ash.create!(AshRpc.Test.Note, %{title: "N"}, tenant: "w1")
+    check = %{"action" => "update_note", "identity" => note.id}
+
+    answer = fn ctx, params ->
+      AshRpc.can_actions(@profile, ctx, Map.merge(%{"checks" => %{"edit" => check}}, params))
+    end
+
+    assert %{"data" => %{"edit" => true}} = answer.(%AshRpc.Context{tenant: "w1"}, %{})
+    assert %{"data" => %{"edit" => true}} = answer.(%AshRpc.Context{}, %{"tenant" => "w1"})
+
+    assert %{"data" => %{"edit" => false}} =
+             answer.(%AshRpc.Context{tenant: "w1"}, %{"tenant" => "w2"})
+
+    for {ctx, named, held} <- [{"w1", "w2", true}, {"w2", "w1", false}] do
+      assert %{"data" => %{"edit" => ^held}} =
+               AshRpc.can_actions(@profile, %AshRpc.Context{tenant: ctx}, %{
+                 "checks" => %{"edit" => Map.put(check, "tenant", named)}
+               })
+    end
+  end
+
   test "a malformed check fails the request, its errors under its name" do
     assert %{"success" => false, "errors" => errors} =
              can(%{

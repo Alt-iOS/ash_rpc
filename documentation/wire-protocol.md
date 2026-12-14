@@ -194,8 +194,8 @@ create, or an entry that isn't a map, is `invalid_input_format`. An
 
 `can_actions` answers whether the actor may run actions, running none. Its
 params are `checks`, a map from names the client picks to the params of the
-request each asks about, and optionally a `tenant` for every check that
-names none:
+request each asks about. A `tenant` param applies to every check; a check
+names none of its own:
 
 ```json
 {"checks": {

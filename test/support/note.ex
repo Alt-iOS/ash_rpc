@@ -26,6 +26,6 @@ defmodule AshRpc.Test.Note do
   end
 
   actions do
-    defaults [:read, create: [:title]]
+    defaults [:read, create: [:title], update: [:title]]
   end
 end

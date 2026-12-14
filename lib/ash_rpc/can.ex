@@ -22,8 +22,9 @@ defmodule AshRpc.Can do
   # check answers from what it decides without one, a maybe being a yes, as
   # the action checks again when it runs. A record the identity names that is
   # missing, or that the read action hides, is a no. The records the checks
-  # name are read in one query per resource, read action, tenant and context,
-  # so checks on the same record read it once.
+  # name are read in one query per resource and read action, so checks on the
+  # same record read it once. Actor, tenant and context are the request's, as
+  # for `run_action`: a check names none of its own.
 
   alias AshRpc.{ClientNames, Context, ErrorBuilder, Pipeline, Request, Runtime, Validation}
 
@@ -54,14 +55,17 @@ defmodule AshRpc.Can do
     end
   end
 
-  # The checks by name, each a request's params, with the top-level `tenant`
-  # where a check names none. Both params are read by their client names.
+  # The checks by name, each a request's params. The tenant is the request's:
+  # the top-level `tenant` param replaces any a check names itself.
   defp checks(runtime, %{} = params) when not is_struct(params) do
     checks = param(runtime, params, :checks)
+    tenant? = &(ClientNames.vocabulary(runtime, :params, elem(&1, 0)) == {:ok, :tenant})
+    tenant = params |> Enum.filter(tenant?) |> Map.new()
 
     with %{} when not is_struct(checks) <- checks,
          true <- Enum.all?(checks, fn {name, check} -> is_binary(name) and is_map(check) end) do
-      {:ok, Enum.map(checks, fn {name, check} -> {name, tenant(runtime, check, params)} end)}
+      {:ok,
+       for({name, check} <- checks, do: {name, check |> Map.reject(tenant?) |> Map.merge(tenant)})}
     else
       _invalid -> {:error, {:invalid_checks_format, checks}}
     end
@@ -74,16 +78,6 @@ defmodule AshRpc.Can do
       Enum.find_value(params, fn {key, value} ->
         if ClientNames.vocabulary(runtime, :params, key) == {:ok, name}, do: value
       end)
-
-  defp tenant(runtime, check, params) do
-    case Enum.find(
-           params,
-           &(ClientNames.vocabulary(runtime, :params, elem(&1, 0)) == {:ok, :tenant})
-         ) do
-      nil -> check
-      {key, tenant} -> Map.put_new(check, key, tenant)
-    end
-  end
 
   defp request(runtime, ctx, check, opts) do
     case Pipeline.parse_request(runtime, ctx, check, Keyword.put(opts, :validation_mode?, true)) do
@@ -113,11 +107,11 @@ defmodule AshRpc.Can do
   # The records each update or destroy check names, by check name:
   # `{:ok, records}` in identity order, `:no` when one is missing or hidden,
   # or `{:error, reason}` for a malformed identity. Checks sharing a reader
-  # (resource, read action, domain, actor, tenant and context) are read in
-  # one unpaginated query. A record no identity filter names (an
-  # `identities: []` entrypoint) is read alone, as `AshRpc.Validation` reads
-  # it, and so is each single record of a group that query fails for (a read
-  # action that requires pagination refuses it); a bulk check's is then a no.
+  # (resource, read action and domain) are read in one unpaginated query. A
+  # record no identity filter names (an `identities: []` entrypoint) is read
+  # alone, as `AshRpc.Validation` reads it, and so is each single record of a
+  # group that query fails for (a read action that requires pagination
+  # refuses it); a bulk check's is then a no.
   defp targets(requests) do
     {alone, shared} =
       requests
@@ -153,7 +147,7 @@ defmodule AshRpc.Can do
   defp alone?(%Request{}, {:ok, [filter]}), do: is_nil(filter)
 
   defp reader(%Request{} = r),
-    do: {r.resource, r.entrypoint.read_action, r.entrypoint.domain, r.actor, r.tenant, r.context}
+    do: {r.resource, r.entrypoint.read_action, r.entrypoint.domain}
 
   defp read(%Request{} = r, group) do
     filters = Enum.flat_map(group, fn {_name, _r, {:ok, filters}} -> filters end)
