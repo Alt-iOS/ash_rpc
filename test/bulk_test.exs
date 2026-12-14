@@ -124,6 +124,24 @@ defmodule AshRpc.BulkTest do
              ]
     end
 
+    test "an identity the data layer matches in another case finds its record" do
+      [a, b] =
+        for n <- 1..2, do: post!(%{handle: "cased-#{n}-#{System.unique_integer([:positive])}"})
+
+      assert %{"success" => true, "data" => data} =
+               run(%{
+                 "action" => "update_posts_by_handle",
+                 "identity" => [
+                   %{"handle" => String.upcase(to_string(b.handle))},
+                   %{"handle" => to_string(a.handle)}
+                 ],
+                 "input" => %{"title" => "By slug"},
+                 "fields" => ["id"]
+               })
+
+      assert data == [%{"id" => b.id}, %{"id" => a.id}]
+    end
+
     test "an identity matching no record is not_found at its index" do
       post = post!()
 

@@ -19,11 +19,13 @@ defmodule AshRpc.Test.Post do
     attribute :stats, AshRpc.Test.PostStats, public?: true
     attribute :settings, AshRpc.Test.PostSettings, public?: true
     attribute :slug, :string, public?: true
+    attribute :handle, :ci_string, public?: true
     attribute :data, :map, public?: true
   end
 
   identities do
     identity :unique_slug, [:slug], pre_check_with: AshRpc.Test.Domain
+    identity :unique_handle, [:handle], pre_check_with: AshRpc.Test.Domain
   end
 
   relationships do
@@ -142,7 +144,18 @@ defmodule AshRpc.Test.Post do
 
     create :create do
       primary? true
-      accept [:title, :view_count, :stats, :settings, :author_id, :secret_id, :slug, :data]
+
+      accept [
+        :title,
+        :view_count,
+        :stats,
+        :settings,
+        :author_id,
+        :secret_id,
+        :slug,
+        :handle,
+        :data
+      ]
     end
 
     update :update do

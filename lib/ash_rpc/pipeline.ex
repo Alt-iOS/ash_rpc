@@ -1079,13 +1079,50 @@ defmodule AshRpc.Pipeline do
              Enum.reduce(rest, first, &Ash.Filter.add_to_filter!(&2, &1, :or))
            )
            |> Ash.read(request |> read_opts(opts) |> Keyword.put(:page, false)) do
+      keys = Enum.map(filters, &equalities(&1.expression))
+
+      indexes =
+        for fields <- Enum.uniq(for {:ok, pairs} <- keys, do: Keyword.keys(pairs)), into: %{} do
+          {fields, Map.new(records, &{Map.take(&1, fields), &1})}
+        end
+
       {:ok,
-       Enum.map(filters, fn filter ->
-         case Ash.Filter.Runtime.filter_matches(request.entrypoint.domain, records, filter) do
-           {:ok, [record | _]} -> record
-           _none -> nil
+       filters
+       |> Enum.zip(keys)
+       |> Enum.map(fn {filter, key} ->
+         with {:ok, pairs} <- key,
+              {:ok, record} <- Map.fetch(indexes[Keyword.keys(pairs)], Map.new(pairs)) do
+           record
+         else
+           :error -> filtered(request, records, filter)
          end
        end)}
+    end
+  end
+
+  # A filter that is only attribute equalities, as the pairs a record with
+  # exactly those values is looked up by. A value the data layer matched
+  # without being the same term (another case of a `ci_string`, another scale
+  # of a decimal) misses the lookup and takes `filtered/3`.
+  defp equalities(%Ash.Query.BooleanExpression{op: :and, left: left, right: right}) do
+    with {:ok, left} <- equalities(left),
+         {:ok, right} <- equalities(right),
+         do: {:ok, left ++ right}
+  end
+
+  defp equalities(%Ash.Query.Operator.Eq{
+         left: %Ash.Query.Ref{relationship_path: [], attribute: %{name: name}},
+         right: value
+       })
+       when is_atom(name),
+       do: {:ok, [{name, value}]}
+
+  defp equalities(_expression), do: :error
+
+  defp filtered(request, records, filter) do
+    case Ash.Filter.Runtime.filter_matches(request.entrypoint.domain, records, filter) do
+      {:ok, [record | _]} -> record
+      _none -> nil
     end
   end
 

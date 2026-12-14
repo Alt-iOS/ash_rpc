@@ -15,6 +15,8 @@ defmodule AshRpc.Test.ManifestBuilder do
      metadata_field_names: %{meta_1: "meta1"}},
     {"update_posts", AshRpc.Test.Post, :update, bulk?: true},
     {"update_posts_by_slug", AshRpc.Test.Post, :update, bulk?: true, identities: [:unique_slug]},
+    {"update_posts_by_handle", AshRpc.Test.Post, :update,
+     bulk?: true, identities: [:unique_handle]},
     {"update_posts_scoped", AshRpc.Test.Post, :update, bulk?: true, read_action: :read_unviewed},
     {"update_posts_with_metadata", AshRpc.Test.Post, :update_with_metadata,
      bulk?: true,
