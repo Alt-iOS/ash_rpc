@@ -10,6 +10,7 @@ if Code.ensure_loaded?(Plug.Conn) do
 
         def run(conn, _params), do: AshRpc.Plug.run(conn, MyApp.RpcProfile)
         def validate(conn, _params), do: AshRpc.Plug.validate(conn, MyApp.RpcProfile)
+        def can(conn, _params), do: AshRpc.Plug.can(conn, MyApp.RpcProfile)
 
     The request is `conn.params`, so they must already be parsed (for example
     by `Plug.Parsers` with `:json`). Actor, tenant and Ash context come from
@@ -54,6 +55,15 @@ if Code.ensure_loaded?(Plug.Conn) do
     @spec validate(Plug.Conn.t(), module()) :: Plug.Conn.t()
     def validate(conn, profile),
       do: respond(conn, AshRpc.handle_validate(profile, conn, conn.params, []))
+
+    @doc """
+    Answers `conn.params` with `AshRpc.can_actions/4` and sends the response.
+
+        AshRpc.Plug.can(conn, MyApp.RpcProfile)
+    """
+    @spec can(Plug.Conn.t(), module()) :: Plug.Conn.t()
+    def can(conn, profile),
+      do: respond(conn, AshRpc.handle_can(profile, conn, conn.params, []))
 
     defp respond(conn, {:ok, body}), do: send_json(conn, body)
 

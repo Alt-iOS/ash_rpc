@@ -36,6 +36,7 @@ defmodule AshRpc.Test.MappingSource do
     AshRpc.Test.SwatchBox,
     AshRpc.Test.Tag,
     AshRpc.Test.TextBlock,
+    AshRpc.Test.Ticket,
     AshRpc.Test.Widget
   ]
 

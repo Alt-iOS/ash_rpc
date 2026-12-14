@@ -182,8 +182,9 @@ app to define its own.
 
 ## Transports
 
-- **Plug.** `AshRpc.Plug.run/2` and `AshRpc.Plug.validate/2` take the
-  request from `conn.params`, so a JSON parser must have run. The actor,
+- **Plug.** `AshRpc.Plug.run/2`, `AshRpc.Plug.validate/2` and
+  `AshRpc.Plug.can/2` take the request from `conn.params`, so a JSON parser
+  must have run. The actor,
   tenant and Ash context come from `Ash.PlugHelpers` (`set_actor/2`,
   `set_tenant/2`, `set_context/2`). They always respond 200 with JSON. They
   raise instead for untyped data that Jason can't encode, and for an
@@ -192,13 +193,15 @@ app to define its own.
   `Plug.ErrorHandler`, Phoenix and error trackers see it without sending a
   second response (see `c:AshRpc.Profile.rescue_exceptions?/0`).
 - **Phoenix channels.** `use AshRpc.Channel, profile: MyExt.RpcProfile`
-  handles the `"run"` and `"validate"` events and replies `{:ok, response}`.
-  The actor, tenant and context come from the `:ash_actor`, `:ash_tenant`
+  handles the `"run"`, `"validate"` and `"can"` events and replies
+  `{:ok, response}`. The actor, tenant and context come from the
+  `:ash_actor`, `:ash_tenant`
   and `:ash_context` socket assigns. The injected `handle_in/3` has a
   catch-all, so for other events call `AshRpc.Channel.run/3` from your own
   `handle_in/3` instead.
-- **Direct calls.** `AshRpc.run_action/4` and `AshRpc.validate_action/4` take
-  a conn, a socket or an `%AshRpc.Context{}`. Their options replace the
+- **Direct calls.** `AshRpc.run_action/4`, `AshRpc.validate_action/4` and
+  `AshRpc.can_actions/4` take a conn, a socket or an `%AshRpc.Context{}`.
+  Their options replace the
   profile's manifest (`:manifest`) or run an entrypoint the extension built
   itself (`:entrypoint`), for actions it serves without a wire name.
 
@@ -301,6 +304,10 @@ end
 
 - `AshRpc.validate_action/4` checks a request without running it. It can
   succeed where `run_action/4` fails (see its docs), so test both.
+- `AshRpc.can_actions/4` answers named checks from the actions' policies
+  without running them. Its answers are hints, a policy it can't decide
+  without a query counting as a yes, so test the refusal on `run_action/4`
+  too.
 - `AshRpc.parse_action/4` runs only the request's first stage and returns
   the errors `run_action/4` would give for its shape (field selection,
   input keys, params). Use it to check that the requests a generated client

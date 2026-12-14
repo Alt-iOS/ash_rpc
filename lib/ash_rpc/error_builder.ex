@@ -47,6 +47,8 @@ defmodule AshRpc.ErrorBuilder do
 
   - `invalid_request_format`: the request params are not a map (a channel
     payload such as `"x"`, `[1]` or `null`).
+  - `invalid_checks`: a `can_actions` request's `checks` is not a map from
+    names to maps of request params.
   - `action_not_found` *(hint)*: the `action` param names no entrypoint.
   - `missing_required_parameter` *(hint)*: the `action` param is missing or
     `""`, or `fields` is missing where `AshRpc.run_action/4` needs it (a read,
@@ -800,6 +802,17 @@ defmodule AshRpc.ErrorBuilder do
       "Invalid request format",
       vars: %{received: received_params(params)},
       details: %{expected: "A map of request parameters"}
+    )
+  end
+
+  defp build({:invalid_checks_format, checks}, ctx) do
+    malformed(
+      "invalid_checks",
+      "Checks must be a map from names to checks",
+      "Invalid checks",
+      vars: %{received: inspect(checks)},
+      path: format_path([:checks], ctx.formatter),
+      details: %{expected: "A map from each check's name to its request params"}
     )
   end
 

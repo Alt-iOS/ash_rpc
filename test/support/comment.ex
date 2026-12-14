@@ -50,7 +50,7 @@ defmodule AshRpc.Test.Comment do
   end
 
   actions do
-    defaults create: [:body, :rating, :approved, :attachment, :post_id]
+    defaults create: [:body, :rating, :approved, :attachment, :post_id], update: [:body]
 
     read :read do
       primary? true

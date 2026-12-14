@@ -72,7 +72,8 @@ defmodule AshRpc.Manifest.Decorator do
       :sort,
       :page,
       :tenant,
-      :metadata_fields
+      :metadata_fields,
+      :checks
     ],
     page: [:limit, :offset, :count, :after, :before],
     query_opts: [:page, :filter, :sort, :limit, :offset, :args, :fields]

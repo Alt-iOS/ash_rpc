@@ -105,7 +105,13 @@ defmodule AshRpc.Validation do
   defp changeset(:destroy, record, r, opts),
     do: Ash.Changeset.for_destroy(record, r.action.name, r.input, opts)
 
-  defp fetch_target(%Request{} = r, opts) do
+  @doc false
+  # An update's or destroy's target record, read as `run_action` finds it:
+  # `{:error, {:pipeline, reason}}` for an identity reason, `NotFound` for a
+  # record that is missing or that the read action hides.
+  @spec fetch_target(Request.t(), keyword()) ::
+          {:ok, Ash.Resource.record()} | {:error, term()}
+  def fetch_target(%Request{} = r, opts) do
     with {:ok, query} <- pipeline(Pipeline.target_query(r, opts)),
          {:ok, %_{} = record} <- Ash.read_one(query, Pipeline.read_opts(r, opts)) do
       {:ok, record}

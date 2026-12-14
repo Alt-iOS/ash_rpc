@@ -910,6 +910,20 @@ defmodule AshRpc.ErrorBuilderGoldenTest do
       ],
       "success" => false
     },
+    "invalid_checks_format" => %{
+      "errors" => [
+        %{
+          "details" => %{"expected" => "A map from each check's name to its request params"},
+          "fields" => [],
+          "message" => "Checks must be a map from names to checks",
+          "path" => ["checks"],
+          "shortMessage" => "Invalid checks",
+          "type" => "invalid_checks",
+          "vars" => %{"received" => "[\"list_posts\"]"}
+        }
+      ],
+      "success" => false
+    },
     "bulk_identity" => %{
       "errors" => [
         %{

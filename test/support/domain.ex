@@ -28,6 +28,7 @@ defmodule AshRpc.Test.Domain do
     resource AshRpc.Test.Swatch
     resource AshRpc.Test.SwatchBox
     resource AshRpc.Test.Tag
+    resource AshRpc.Test.Ticket
     resource AshRpc.Test.Voucher
     resource AshRpc.Test.Widget
   end

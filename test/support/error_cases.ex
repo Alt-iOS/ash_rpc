@@ -67,6 +67,7 @@ defmodule AshRpc.Test.ErrorCases do
       {"invalid_bulk_input_format", {:invalid_bulk_input_format, %{"title" => "x"}}},
       {"bulk_input", {:bulk_input, 2, {:unknown_input, "bogusKey", ["settings"]}}},
       {"invalid_bulk_identity_format", {:invalid_bulk_identity_format, "abc"}},
+      {"invalid_checks_format", {:invalid_checks_format, ["list_posts"]}},
       {"bulk_identity",
        {:bulk_identity, 1, {:invalid_identity, %{message: "Primary key identity not allowed"}}}},
       {"unknown_input", {:unknown_input, "bogusKey"}},

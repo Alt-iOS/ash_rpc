@@ -17,7 +17,7 @@ if Code.ensure_loaded?(Phoenix.Channel) do
     `profile:` is required and is the only option. `use Phoenix.Channel` must
     come first. The app owns `join/3`, topics and socket auth.
 
-    Handles `"run"` and `"validate"`, always replying
+    Handles `"run"`, `"validate"` and `"can"`, always replying
     `{:reply, {:ok, result}, socket}`: success or failure is in the body, and
     an exception while handling the request becomes a wire error, logged with
     its stacktrace. Any other event gets
@@ -34,7 +34,7 @@ if Code.ensure_loaded?(Phoenix.Channel) do
 
     The injected `handle_in/3` includes a catch-all, so don't define further
     `handle_in/3` clauses. For extra events, skip the macro and call
-    `run/3` / `validate/3` from your own `handle_in/3`.
+    `run/3` / `validate/3` / `can/3` from your own `handle_in/3`.
     """
 
     defmacro __using__(opts) do
@@ -47,6 +47,9 @@ if Code.ensure_loaded?(Phoenix.Channel) do
 
         def handle_in("validate", params, socket),
           do: {:reply, {:ok, AshRpc.Channel.validate(unquote(profile), socket, params)}, socket}
+
+        def handle_in("can", params, socket),
+          do: {:reply, {:ok, AshRpc.Channel.can(unquote(profile), socket, params)}, socket}
 
         def handle_in(event, payload, socket),
           do: {:reply, {:error, %{reason: "Unknown event: #{event}", payload: payload}}, socket}
@@ -71,5 +74,14 @@ if Code.ensure_loaded?(Phoenix.Channel) do
     """
     @spec validate(module(), Phoenix.Socket.t(), map()) :: map()
     def validate(profile, socket, params), do: AshRpc.validate_action(profile, socket, params)
+
+    @doc """
+    Answers `params` with `AshRpc.can_actions/4` for the socket's actor,
+    tenant and context, and returns the response map.
+
+        AshRpc.Channel.can(MyApp.RpcProfile, socket, params)
+    """
+    @spec can(module(), Phoenix.Socket.t(), map()) :: map()
+    def can(profile, socket, params), do: AshRpc.can_actions(profile, socket, params)
   end
 end

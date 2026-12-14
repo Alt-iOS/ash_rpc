@@ -28,7 +28,10 @@ defmodule AshRpc.RuntimeBoundaryTest do
     # Classifies a runtime value's struct module, not action shape.
     {"lib/ash_rpc/introspection.ex", Ash.Resource.Info, :embedded?, 1},
     # Fallback when the resource lookup has no precomputed bulk-authorize strategy.
-    {"lib/ash_rpc/pipeline.ex", Ash.DataLayer, :data_layer_can?, 2}
+    {"lib/ash_rpc/pipeline.ex", Ash.DataLayer, :data_layer_can?, 2},
+    # A check that names no record builds the action's changeset itself, so
+    # as to run none of its changes, which takes Ash's action, not its shape.
+    {"lib/ash_rpc/can.ex", Ash.Resource.Info, :action, 2}
   ]
 
   @app_env_funs [:get_env, :fetch_env, :fetch_env!, :get_all_env]

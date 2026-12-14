@@ -52,6 +52,17 @@ defmodule AshRpc.PlugTest do
     assert %{"success" => false, "errors" => [_ | _]} = Jason.decode!(conn.resp_body)
   end
 
+  test "can/2 responds 200 with each check's answer" do
+    conn =
+      AshRpc.Plug.can(
+        post(%{"checks" => %{"list" => %{"action" => "list_tickets"}}}),
+        AshRpc.Test.Profile
+      )
+
+    assert conn.status == 200
+    assert %{"success" => true, "data" => %{"list" => true}} = Jason.decode!(conn.resp_body)
+  end
+
   describe "an exception raised while handling the request" do
     import ExUnit.CaptureLog
 

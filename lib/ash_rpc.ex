@@ -13,14 +13,17 @@ defmodule AshRpc do
 
     * `run_action/4` runs the action a wire request names.
     * `validate_action/4` checks a wire request without running the action.
+    * `can_actions/4` answers, for named checks in one request, whether the
+      actor may run each one's action, running none.
     * `parse_action/4` checks only the request's shape (the stage
       `run_action/4` runs first), for tests and tooling.
     * `error_response/3` and `failure_response/3` build the same failure
       response for errors raised outside a request, for example in the
       endpoint's own auth step.
 
-  `AshRpc.Plug` and `AshRpc.Channel` call `run_action/4` and
-  `validate_action/4` for Plug and Phoenix channel endpoints.
+  `AshRpc.Plug` and `AshRpc.Channel` call `run_action/4`,
+  `validate_action/4` and `can_actions/4` for Plug and Phoenix channel
+  endpoints.
 
   Every function returns a map, never a tuple, with keys cased by the
   manifest's output formatter.
@@ -28,7 +31,7 @@ defmodule AshRpc do
 
   require Logger
 
-  alias AshRpc.{Context, Pipeline, Runtime, Validation}
+  alias AshRpc.{Can, Context, FieldFormatter, Pipeline, Runtime, Validation}
 
   @typedoc """
   Where the actor, tenant and Ash context come from: a `Plug.Conn`, a
@@ -174,6 +177,73 @@ defmodule AshRpc do
 
         {:error, reason} ->
           parse_error_response(runtime, reason, params, opts)
+      end
+    end)
+  end
+
+  @doc """
+  Answers whether the actor may run each of the named checks' actions,
+  running none, and returns the response map.
+
+  Takes the same `source` and options as `run_action/4`. `params` holds
+  `checks`, a map from a name the client picks to a check: the params of the
+  request it asks about (`action`, and as it needs `identity`, `input` or
+  `tenant`). A top-level `tenant` applies to every check that names none.
+
+  Each check is answered from the action's own policies, by one
+  `Ash.can_do_all/3` over what each action would run: a read's query, a
+  create's changeset, a generic action's input, an update's or destroy's
+  changeset for the record its `identity` names. An update or destroy given
+  no `identity` asks about the action itself, so a policy that needs a
+  record, such as a filter on the record's fields, doesn't refuse it. `input`
+  can be partial: required inputs aren't checked, only what the policies read.
+  A `bulk?` entrypoint's check holds when it holds for every input or record.
+
+  A check on a record runs the queries its policies need, so it answers as
+  the action would. Any other check runs none, so a policy that needs one is
+  undecided, and undecided is a yes: the action checks again when it runs.
+  An `identity` whose record is missing, or that the entrypoint's
+  `read_action` hides, is a no.
+
+  Returns `%{"success" => true, "data" => %{name => boolean}}`, or
+  `%{"success" => false, "errors" => errors}` when a check is malformed (the
+  errors `validate_action/4` reports for its request shape and identity, with
+  the check's name at the head of their `path`), or when `checks` isn't a map
+  of maps (`invalid_checks`).
+
+      AshRpc.can_actions(
+        MyApp.RpcProfile,
+        %AshRpc.Context{actor: current_user},
+        %{
+          "checks" => %{
+            "edit" => %{"action" => "update_post", "identity" => post_id},
+            "publish" => %{"action" => "publish_post"}
+          }
+        }
+      )
+      #=> %{"success" => true, "data" => %{"edit" => true, "publish" => false}}
+  """
+  @spec can_actions(module(), source(), map(), opts()) :: map()
+  def can_actions(profile, source, params, opts \\ []),
+    do: profile |> handle_can(source, params, opts) |> logged()
+
+  @doc false
+  # `can_actions/4` without logging, as `handle_run/4`.
+  @spec handle_can(module(), source(), map(), opts()) :: handled()
+  def handle_can(profile, source, params, opts) do
+    runtime = Runtime.new(profile, opts)
+    formatter = runtime.output_formatter
+
+    rescuing(runtime, fn ->
+      case Can.can(runtime, Context.from_source(source), params, opts) do
+        {:ok, answers} ->
+          %{
+            FieldFormatter.format_field_name("success", formatter) => true,
+            FieldFormatter.format_field_name("data", formatter) => answers
+          }
+
+        {:error, errors} ->
+          Pipeline.format_response(runtime, %{success: false, errors: errors})
       end
     end)
   end

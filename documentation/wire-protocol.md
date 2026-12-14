@@ -187,6 +187,36 @@ create, or an entry that isn't a map, is `invalid_input_format`. An
 `identity` that isn't a list for a bulk update or destroy is
 `invalid_identity`.
 
+## Can checks
+
+`can_actions` answers whether the actor may run actions, running none. Its
+params are `checks`, a map from names the client picks to the params of the
+request each asks about, and optionally a `tenant` for every check that
+names none:
+
+```json
+{"checks": {
+  "edit": {"action": "update_post", "identity": "6f1…"},
+  "publish": {"action": "publish_post"},
+  "feature": {"action": "update_post", "input": {"featured": true}}
+}}
+```
+
+`data` maps each name to `true` or `false`. The answer comes from the
+action's policies, over what the action would run with that check's
+`identity` and `input`. `input` can be partial: only what the policies read
+matters. An update or destroy given no `identity` asks about the action
+itself, so a policy on the record's fields doesn't refuse it. A `bulk?`
+check holds when it holds for every input or record. A check on a record
+runs the queries its policies need, so it answers as the action would; on
+any other check, a policy the server can't decide without a query is a yes,
+as the action checks again when it runs. An identity whose record doesn't
+exist, or that the read action hides, is `false`.
+
+A malformed check (an unknown action, a bad identity, an unknown input key)
+fails the whole request, its errors with the check's name at the head of
+their `path`. `checks` that isn't a map of maps is `invalid_checks`.
+
 ## Action metadata
 
 `metadataFields` names the metadata fields to return, from those the
@@ -210,6 +240,7 @@ Every response is a map with `success`.
 | A bulk create, update or destroy | The list of records, each cut to `fields`, or `{}` without `fields` |
 | A generic action | Its return value, cut to `fields` when it takes a selection |
 | Validation (`validate_action`) | No `data`: `{"success": true}` |
+| Can checks (`can_actions`) | A map from each check's name to `true` or `false` |
 
 An offset page:
 

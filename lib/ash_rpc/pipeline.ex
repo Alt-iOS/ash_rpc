@@ -1048,29 +1048,44 @@ defmodule AshRpc.Pipeline do
     do: {:error, {:invalid_bulk_identity_format, other}}
 
   @doc false
-  # Each filter's record, in order, read in one query with the entrypoint's
-  # `read_action` (primary read when unset). A filter matching no record is a
+  # Each filter's record, in order. A filter matching no record is a
   # `NotFound` at its index.
   @spec read_targets(Request.t(), [Ash.Filter.t()], keyword()) ::
           {:ok, [Ash.Resource.record()]} | {:error, term()}
-  def read_targets(%Request{}, [], _opts), do: {:ok, []}
+  def read_targets(%Request{} = request, filters, opts) do
+    with {:ok, found} <- matched_targets(request, filters, opts) do
+      found
+      |> Enum.with_index()
+      |> Enum.map(fn
+        {nil, index} -> {:error, missing(request, index)}
+        {record, _index} -> {:ok, record}
+      end)
+      |> collected()
+    end
+  end
 
-  def read_targets(%Request{} = request, [first | rest] = filters, opts) do
+  @doc false
+  # Each filter's record in order, `nil` where none matches, read in one
+  # unpaginated query with the entrypoint's `read_action` (primary read when
+  # unset).
+  @spec matched_targets(Request.t(), [Ash.Filter.t()], keyword()) ::
+          {:ok, [Ash.Resource.record() | nil]} | {:error, term()}
+  def matched_targets(%Request{}, [], _opts), do: {:ok, []}
+
+  def matched_targets(%Request{} = request, [first | rest] = filters, opts) do
     with {:ok, records} <-
            request.resource
            |> Ash.Query.do_filter(
              Enum.reduce(rest, first, &Ash.Filter.add_to_filter!(&2, &1, :or))
            )
-           |> Ash.read(read_opts(request, opts)) do
-      filters
-      |> Enum.with_index()
-      |> Enum.map(fn {filter, index} ->
-        case Ash.Filter.Runtime.filter_matches(request.entrypoint.domain, records, filter) do
-          {:ok, [record | _]} -> {:ok, record}
-          _none -> {:error, missing(request, index)}
-        end
-      end)
-      |> collected()
+           |> Ash.read(request |> read_opts(opts) |> Keyword.put(:page, false)) do
+      {:ok,
+       Enum.map(filters, fn filter ->
+         case Ash.Filter.Runtime.filter_matches(request.entrypoint.domain, records, filter) do
+           {:ok, [record | _]} -> record
+           _none -> nil
+         end
+       end)}
     end
   end
 

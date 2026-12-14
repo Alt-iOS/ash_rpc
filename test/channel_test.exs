@@ -46,6 +46,11 @@ defmodule AshRpc.ChannelTest do
     assert_reply(ref, :ok, %{"success" => false}, @reply_timeout)
   end
 
+  test "can replies ok with each check's answer", %{socket: socket} do
+    ref = push(socket, "can", %{"checks" => %{"open" => %{"action" => "open_ticket"}}})
+    assert_reply(ref, :ok, %{"success" => true, "data" => %{"open" => false}}, @reply_timeout)
+  end
+
   describe "an exception raised while handling the request" do
     import ExUnit.CaptureLog
 

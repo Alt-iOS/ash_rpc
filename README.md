@@ -124,15 +124,17 @@ defmodule MyExt.RpcProfile do
 end
 ```
 
-**4. A transport.** Call `AshRpc.run_action/4` and `AshRpc.validate_action/4`
-with the profile, or use the Plug and channel adapters:
+**4. A transport.** Call `AshRpc.run_action/4`, `AshRpc.validate_action/4`
+and `AshRpc.can_actions/4` with the profile, or use the Plug and channel
+adapters:
 
 ```elixir
 # A Phoenix controller (the params must already be parsed)
 def run(conn, _params), do: AshRpc.Plug.run(conn, MyExt.RpcProfile)
 def validate(conn, _params), do: AshRpc.Plug.validate(conn, MyExt.RpcProfile)
+def can(conn, _params), do: AshRpc.Plug.can(conn, MyExt.RpcProfile)
 
-# A Phoenix channel that handles the "run" and "validate" events
+# A Phoenix channel that handles the "run", "validate" and "can" events
 defmodule MyAppWeb.RpcChannel do
   use Phoenix.Channel
   use AshRpc.Channel, profile: MyExt.RpcProfile
